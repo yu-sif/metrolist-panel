@@ -1,0 +1,7 @@
+{
+  "uuid": "metrolist-panel@local",
+  "name": "Metrolist Panel",
+  "description": "Metrolist playback, upcoming tracks and Listen Together in the top bar.",
+  "shell-version": ["49"],
+  "version": 1
+}
