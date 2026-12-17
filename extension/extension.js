@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -59,10 +60,11 @@ export default class MetrolistPanel extends Extension {
         const titles = box('ml-titles', true);
         titles.y_align = middle;
         titles.x_expand = true;
+        this.source = label('ml-album');
         this.title = label('ml-title');
         this.artist = label('ml-artist');
         this.album = label('ml-album');
-        for (const a of [this.title, this.artist, this.album]) titles.add_child(a);
+        for (const a of [this.source, this.title, this.artist, this.album]) titles.add_child(a);
         header.add_child(titles);
         this.card.add_child(header);
 
@@ -114,6 +116,9 @@ export default class MetrolistPanel extends Extension {
         this.queueTab = tab('Queue', 'view-list-bullet', 'queue');
         this.roomTab = tab('Listen Together', 'system-users', 'room');
         this.card.add_child(tabs);
+        this.openSpotify = button('ml-launch', 'Open Spotify', label('', 'Open Spotify  ↗'), () =>
+            this._action(this.player.call('org.mpris.MediaPlayer2.Raise').then(() => this.panel?.menu.close())));
+        this.card.add_child(this.openSpotify);
         this.queueBox = box('ml-drawer', true);
         this.roomBox = box('ml-drawer', true);
         this.card.add_child(this.queueBox);
@@ -141,15 +146,22 @@ export default class MetrolistPanel extends Extension {
         this.roomBox.add_child(label('ml-hint', 'Enable Listen Together in Metrolist first.'));
         enabled(this.join, false);
 
-        this.launch = button('ml-launch', 'Open Metrolist', label('', 'Open Metrolist'), () => {
-            const app = ['Metrolist.desktop', 'com.metrolist.desktop.desktop', 'Metrolist-AppImage.desktop']
-                .map(id => Gio.DesktopAppInfo.new(id)).find(Boolean);
-            if (app) {
+        this.launchers = box('ml-tabs');
+        for (const [appName, ids] of [
+            ['Metrolist', ['Metrolist.desktop', 'com.metrolist.desktop.desktop', 'Metrolist-AppImage.desktop']],
+            ['Spotify', ['com.spotify.Client.desktop', 'spotify.desktop', 'spotify_spotify.desktop']],
+        ]) {
+            const app = ids.map(id => GioUnix.DesktopAppInfo.new(id)).find(Boolean);
+            if (!app) continue;
+            const title = 'Open ' + appName;
+            const launch = button('ml-launch', title, label('', title), () => {
                 try { app.launch([], global.create_app_launch_context(0, -1)); this.panel.menu.close(); }
                 catch (e) { this._error(e.message); }
-            } else this._error('Launch Metrolist from Applications.');
-        });
-        this.card.add_child(this.launch);
+            });
+            launch.x_expand = true;
+            this.launchers.add_child(launch);
+        }
+        this.card.add_child(this.launchers);
         this.notice = label('ml-error');
         this.notice.clutter_text.line_wrap = true;
         this.notice.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
@@ -163,7 +175,9 @@ export default class MetrolistPanel extends Extension {
             this.seek.style = this.volume.style = '-barlevel-active-background-color: ' + color + '; color: ' + color + ';';
         });
         this._view(null);
-        this.player = new Player(() => this._render(), msg => this._error(msg));
+        this.players = ['Metrolist', 'Spotify'].map(app =>
+            new Player(app, () => this._selectPlayer(), msg => this._error(msg)));
+        this.player = this.players[0];
         this.panel.menu.connect('open-state-changed', (_menu, open) => {
             if (open) {
                 this.player.syncPosition();
@@ -187,10 +201,12 @@ export default class MetrolistPanel extends Extension {
         const slider = new Slider(0);
         slider.accessible_name = name;
         slider.add_style_class_name('ml-slider');
-        slider.connect('drag-begin', () => { slider.held = true; start(); });
+        slider.connect('drag-begin', () => { slider.held = true; slider.owner = this.player.proxy; start(); });
         slider.connect('drag-end', () => {
             slider.held = false;
-            if (slider.reactive) commit();
+            if (slider.reactive && slider.owner === this.player.proxy) commit();
+            slider.owner = null;
+            this._render();
         });
         slider.connect('notify::value', () => {
             if (this.updating || !this.player || !slider.reactive) return;
@@ -201,6 +217,26 @@ export default class MetrolistPanel extends Extension {
         return slider;
     }
 
+    _selectPlayer() {
+        const connected = this.players.filter(p => p.proxy);
+        const playing = connected.filter(p => p.playing);
+        let selected;
+        if (playing.length) {
+            selected = playing.reduce((a, b) => b.lastStarted > a.lastStarted ? b : a);
+        } else {
+            selected = connected.includes(this.player) ? this.player : connected[0];
+        }
+        this.player = selected ?? this.players[0];
+        if (this.activeProxy !== this.player.proxy) {
+            this.activeProxy = this.player.proxy;
+            this._view(null);
+            this.notice.hide();
+            this.code.set_text('');
+            this.player.syncPosition();
+        }
+        this._render();
+    }
+
     _render() {
         const p = this.player;
         const m = p.metadata;
@@ -208,18 +244,21 @@ export default class MetrolistPanel extends Extension {
         const artist = (m['xesam:artist'] ?? []).join(', ');
         this.track = m['mpris:trackid'];
         this.length = Math.max(0, m['mpris:length'] ?? 0);
-        this.panelTitle.text = title || 'Metrolist';
+        const appName = p.proxy ? p.app : 'Music';
+        this.source.text = p.proxy ? p.app : '';
+        this.source.visible = !!p.proxy;
+        this.panelTitle.text = title || appName;
         this.panelArtist.text = artist ? '·  ' + artist : '';
         this.panelArtist.visible = !!artist;
-        this.panel.accessible_name = [title || 'Metrolist', artist].filter(Boolean).join(' — ');
-        this.title.text = title || (p.proxy ? 'Nothing playing' : 'Metrolist');
-        this.artist.text = artist || (p.proxy ? '' : 'Player is closed');
+        this.panel.accessible_name = [appName, title, artist].filter(Boolean).join(' — ');
+        this.title.text = title || (p.proxy ? 'Nothing playing' : 'Open a music player');
+        this.artist.text = artist || (p.proxy ? '' : 'Metrolist or Spotify');
         this.album.text = m['xesam:album'] || '';
         this.album.visible = !!this.album.text;
-        this.launch.visible = !p.proxy;
+        this.launchers.visible = !p.proxy && this.launchers.get_n_children() > 0;
         this.controls.visible = !!p.proxy;
-        this.queueTab.get_parent().visible = !!p.proxy;
-        if (!p.proxy) this._view(null);
+        this.queueTab.get_parent().visible = !!p.proxy && p.app === 'Metrolist';
+        this.openSpotify.visible = !!p.proxy && p.app === 'Spotify';
         const control = p.get('CanControl', false);
         enabled(this.play, control && p.get(p.playing ? 'CanPause' : 'CanPlay', false));
         enabled(this.prev, control && p.get('CanGoPrevious', false));
@@ -345,11 +384,12 @@ export default class MetrolistPanel extends Extension {
 
     _validCode() { return /^[a-z0-9]{8}$/i.test(this.code.get_text()); }
     async _joinRoom() {
-        if (!this._validCode()) return;
+        if (!this._validCode() || !this.player.proxy || this.player.app !== 'Metrolist') return;
+        const owner = this.player.proxy;
         const uri = 'metrolist://listen?code=' + this.code.get_text().toUpperCase();
         try {
             await this.player.call('OpenUri', new GLib.Variant('(s)', [uri]));
-            if (this.panel) { this.code.set_text(''); this.panel.menu.close(); }
+            if (this.panel && this.player.proxy === owner) { this.code.set_text(''); this.panel.menu.close(); }
         } catch (e) { this._error(e.message); }
     }
 
@@ -364,7 +404,8 @@ export default class MetrolistPanel extends Extension {
         this._stopTimer();
         this.queueCancel?.cancel();
         this.cover.destroy();
-        this.player.destroy();
+        for (const player of this.players) player.destroy();
+        this.activeProxy = null;
         this.panel.destroy();
         this.panel = null;
     }

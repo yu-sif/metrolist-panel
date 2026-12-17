@@ -1,7 +1,7 @@
 {
   "uuid": "metrolist-panel@local",
   "name": "Metrolist Panel",
-  "description": "Metrolist playback, upcoming tracks and Listen Together in the top bar.",
+  "description": "Automatic Metrolist and Spotify playback controls in the top bar, with queue and Listen Together for Metrolist.",
   "shell-version": ["49"],
-  "version": 1
+  "version": 2
 }

@@ -4,14 +4,16 @@ import GLib from 'gi://GLib';
 Gio._promisify(Gio.DBusProxy, 'new', 'new_finish');
 Gio._promisify(Gio.DBusProxy.prototype, 'call', 'call_finish');
 
-const name = 'org.mpris.MediaPlayer2.metrolist';
 const path = '/org/mpris/MediaPlayer2';
 const root = 'org.mpris.MediaPlayer2';
 const player = root + '.Player';
 const now = () => GLib.get_monotonic_time();
 
 export class Player {
-    constructor(changed, report) {
+    constructor(app, changed, report) {
+        this.app = app;
+        this.lastStarted = 0;
+        const name = 'org.mpris.MediaPlayer2.' + app.toLowerCase();
         this.changed = changed;
         this.report = report;
         this.anchor = 0;
@@ -29,6 +31,8 @@ export class Player {
             this.proxy.disconnect(this.signalId);
         }
         this.proxy = null;
+        this.wasPlaying = false;
+        this.lastStarted = 0;
         this.anchor = 0;
         this.at = now();
     }
@@ -41,7 +45,12 @@ export class Player {
                 null, owner, path, player, cancel);
             if (cancel.is_cancelled()) return;
             this.proxy = proxy;
+            this.wasPlaying = this.playing;
+            if (this.wasPlaying) this.lastStarted = now();
             this.propertiesId = proxy.connect('g-properties-changed', (_p, change) => {
+                const playing = this.playing;
+                if (playing && !this.wasPlaying) this.lastStarted = now();
+                this.wasPlaying = playing;
                 const position = change.lookup_value('Position', null);
                 if (position)
                     this._anchor(position.get_int64());
@@ -91,7 +100,7 @@ export class Player {
     }
 
     async call(method, params = null) {
-        if (!this.proxy) throw new Error('Open Metrolist to control playback.');
+        if (!this.proxy) throw new Error('Open ' + this.app + ' to control playback.');
         return this.proxy.call(method, params, Gio.DBusCallFlags.NONE, 3500, this.cancel);
     }
 
@@ -101,6 +110,8 @@ export class Player {
     }
 
     seek(track, value) {
+        if (!GLib.Variant.is_object_path(track))
+            return this.call('Seek', new GLib.Variant('(x)', [Math.round(value - this.position)]));
         return this.call('SetPosition', new GLib.Variant('(ox)', [track, Math.round(value)]));
     }
 
