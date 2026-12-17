@@ -6,6 +6,32 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 Gio._promisify(Soup.Session.prototype, 'send_async');
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
 
+// Match the 12 px control radius on the 76 px artwork tile, at any icon scale.
+function coverTile(pix) {
+    const cropSize = Math.min(pix.width, pix.height);
+    const crop = pix.new_subpixbuf(Math.floor((pix.width - cropSize) / 2),
+        Math.floor((pix.height - cropSize) / 2), cropSize, cropSize);
+    const side = 152;
+    const square = crop.scale_simple(side, side, GdkPixbuf.InterpType.BILINEAR).add_alpha(false, 0, 0, 0);
+    const rgba = square.get_pixels();
+    const radius = side * 12 / 76;
+    // Only the corner pixels need masking. Mirror coverage into the other corners.
+    for (let y = 0; y < Math.ceil(radius); y++) {
+        for (let x = 0; x < Math.ceil(radius); x++) {
+            const distance = Math.hypot(radius - x - 0.5, radius - y - 0.5);
+            const coverage = Math.min(1, Math.max(0, radius + 0.5 - distance));
+            for (const row of [y, side - y - 1]) {
+                for (const col of [x, side - x - 1]) {
+                    const alpha = row * square.rowstride + col * 4 + 3;
+                    rgba[alpha] = Math.round(rgba[alpha] * coverage);
+                }
+            }
+        }
+    }
+    return GdkPixbuf.Pixbuf.new_from_bytes(new GLib.Bytes(rgba), square.colorspace,
+        true, 8, side, side, square.rowstride);
+}
+
 export class Cover {
     constructor(apply) {
         this.apply = apply;
@@ -34,12 +60,14 @@ export class Cover {
             } else return;
             const pix = await GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, 176, 176, true, cancel);
             if (cancel.is_cancelled()) return;
-            const bytes = pix.get_pixels();
+            const tile = coverTile(pix);
+            const bytes = tile.get_pixels();
             let weight = 0;
             const sums = [0, 0, 0];
-            for (let y = 0; y < pix.height; y += 8) {
-                for (let x = 0; x < pix.width; x += 8) {
-                    const i = y * pix.rowstride + x * pix.n_channels;
+            for (let y = 0; y < tile.height; y += 8) {
+                for (let x = 0; x < tile.width; x += 8) {
+                    const i = y * tile.rowstride + x * tile.n_channels;
+                    if (!bytes[i + 3]) continue;
                     const rgb = bytes.subarray(i, i + 3);
                     const w = Math.max(...rgb) - Math.min(...rgb);
                     weight += w;
@@ -47,7 +75,7 @@ export class Cover {
                 }
             }
             const accent = weight ? 'rgb(' + sums.map(v => Math.round(157 + 98 * v / (255 * weight))).join(',') + ')' : '#d1bcff';
-            this.apply(pix, accent);
+            this.apply(tile, accent);
         } catch (_) { /* Keep the music icon if artwork is unavailable. */ }
         finally { if (stream) stream.close_async(GLib.PRIORITY_DEFAULT, null, null); }
     }

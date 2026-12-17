@@ -42,6 +42,7 @@ function clock(us) {
 export default class MetrolistPanel extends Extension {
     enable() {
         this.panel = new PanelMenu.Button(0.5, 'Metrolist');
+        this.panel.menu.box.add_style_class_name('ml-popup-surface');
         const strip = box('ml-strip');
         strip.add_child(icon('audio-headphones', 15));
         this.panelTitle = label('ml-panel-title', 'Metrolist');
@@ -56,7 +57,7 @@ export default class MetrolistPanel extends Extension {
         item.add_child(this.card);
 
         const header = box('ml-header');
-        this.art = new St.Icon({icon_name: 'audio-headphones-symbolic', style_class: 'ml-art', icon_size: 76, y_align: middle});
+        this.art = new St.Icon({icon_name: 'audio-headphones-symbolic', style_class: 'ml-art ml-art-empty', icon_size: 28, y_align: middle});
         header.add_child(this.art);
         const titles = box('ml-titles', true);
         titles.y_align = middle;
@@ -172,8 +173,15 @@ export default class MetrolistPanel extends Extension {
         this.notice.hide();
         this.queue = new SavedQueue();
         this.cover = new Cover((pix, color) => {
-            if (pix) this.art.gicon = pix;
-            else this.art.icon_name = 'audio-headphones-symbolic';
+            if (pix) {
+                this.art.remove_style_class_name('ml-art-empty');
+                this.art.icon_size = 76;
+                this.art.gicon = pix;
+            } else {
+                this.art.add_style_class_name('ml-art-empty');
+                this.art.icon_size = 28;
+                this.art.icon_name = 'audio-headphones-symbolic';
+            }
             this.play.style = 'background-color: ' + color + ';';
             this.seek.style = this.volume.style = '-barlevel-active-background-color: ' + color + '; color: ' + color + ';';
         });
