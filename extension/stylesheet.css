@@ -1,4 +1,4 @@
-.ml-strip { spacing: 7px; }
+.ml-strip { width: 240px; spacing: 7px; }
 .ml-panel-title { max-width: 155px; font-weight: 600; }
 .ml-panel-artist { max-width: 112px; color: rgba(255,255,255,0.78); }
 /* A single popup surface with a 16 px content inset and 12 px inner corners. */

@@ -3,5 +3,5 @@
   "name": "Metrolist Panel",
   "description": "Automatic Metrolist and Spotify playback controls in the top bar, with queue controls, group listening, and track sharing.",
   "shell-version": ["49"],
-  "version": 4
+  "version": 5
 }
