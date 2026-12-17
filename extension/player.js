@@ -104,9 +104,13 @@ export class Player {
         return this.proxy.call(method, params, Gio.DBusCallFlags.NONE, 3500, this.cancel);
     }
 
-    volume(value) {
+    setProperty(key, value) {
         return this.call('org.freedesktop.DBus.Properties.Set', new GLib.Variant('(ssv)',
-            [player, 'Volume', new GLib.Variant('d', value)]));
+            [player, key, value]));
+    }
+
+    volume(value) {
+        return this.setProperty('Volume', new GLib.Variant('d', value));
     }
 
     seek(track, value) {

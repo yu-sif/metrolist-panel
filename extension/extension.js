@@ -11,6 +11,7 @@ import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {Cover} from './art.js';
 import {Player} from './player.js';
+import {Features} from './features.js';
 import {SavedQueue} from './queue.js';
 
 const middle = Clutter.ActorAlign.CENTER;
@@ -108,7 +109,7 @@ export default class MetrolistPanel extends Extension {
             const content = box('ml-tab-label');
             content.add_child(icon(symbol, 16));
             content.add_child(label('', name));
-            const b = button('ml-tab', name, content, () => this._view(this.view === view ? null : view));
+            const b = button('ml-tab', name, content, () => this._toggle(view));
             b.x_expand = true;
             tabs.add_child(b);
             return b;
@@ -116,9 +117,11 @@ export default class MetrolistPanel extends Extension {
         this.queueTab = tab('Queue', 'view-list-bullet', 'queue');
         this.roomTab = tab('Listen Together', 'system-users', 'room');
         this.card.add_child(tabs);
-        this.openSpotify = button('ml-launch', 'Open Spotify', label('', 'Open Spotify  ↗'), () =>
-            this._action(this.player.call('org.mpris.MediaPlayer2.Raise').then(() => this.panel?.menu.close())));
-        this.card.add_child(this.openSpotify);
+        this.spotifyQueue = tab('Queue', 'view-list-bullet', 'spotify-queue');
+        this.jamTab = tab('Jam', 'system-users', 'spotify-jam');
+        this.shareTab = tab('Share', 'send-to', 'share');
+        this.features = new Features(this);
+        this.card.add_child(this.features.box);
         this.queueBox = box('ml-drawer', true);
         this.roomBox = box('ml-drawer', true);
         this.card.add_child(this.queueBox);
@@ -257,8 +260,14 @@ export default class MetrolistPanel extends Extension {
         this.album.visible = !!this.album.text;
         this.launchers.visible = !p.proxy && this.launchers.get_n_children() > 0;
         this.controls.visible = !!p.proxy;
-        this.queueTab.get_parent().visible = !!p.proxy && p.app === 'Metrolist';
-        this.openSpotify.visible = !!p.proxy && p.app === 'Spotify';
+        const spotify = p.app === 'Spotify';
+        this.queueTab.get_parent().visible = !!p.proxy;
+        this.queueTab.visible = this.roomTab.visible = !spotify;
+        this.spotifyQueue.visible = this.jamTab.visible = spotify;
+        this.features.updateModes();
+        enabled(this.shareTab, !!title);
+        if (this.view === 'spotify-share' && this.features.shareTrack !== this.features.spotifyTrack()?.uri)
+            this._view(null);
         const control = p.get('CanControl', false);
         enabled(this.play, control && p.get(p.playing ? 'CanPause' : 'CanPlay', false));
         enabled(this.prev, control && p.get('CanGoPrevious', false));
@@ -287,7 +296,19 @@ export default class MetrolistPanel extends Extension {
         this.total.text = this.length ? clock(this.length) : '–:––';
     }
 
+    _toggle(view) {
+        if (view === 'share') {
+            if (this.player.app === 'Metrolist') {
+                this._action(this.features.copy());
+                return;
+            }
+            view = 'spotify-share';
+        }
+        this._view(this.view === view ? null : view);
+    }
+
     _view(view) {
+        this.notice.hide();
         this.view = view;
         this.queueCancel?.cancel();
         this.queueCancel = null;
@@ -298,6 +319,12 @@ export default class MetrolistPanel extends Extension {
             if (view === id) b.add_style_pseudo_class('checked');
             else b.remove_style_pseudo_class('checked');
         }
+        for (const [id, b] of [['spotify-queue', this.spotifyQueue], ['spotify-jam', this.jamTab], ['spotify-share', this.shareTab]]) {
+            if (view === id) b.add_style_pseudo_class('checked');
+            else b.remove_style_pseudo_class('checked');
+        }
+        if (view?.startsWith('spotify-')) this._action(this.features.open(view));
+        else this.features.reset();
         if (view === 'room') this.code.grab_key_focus();
         if (view === 'queue') {
             this.rows.destroy_all_children();
@@ -394,8 +421,16 @@ export default class MetrolistPanel extends Extension {
     }
 
     _action(promise) { promise.catch(e => this._error(e.message)); }
+    _feedback(msg) {
+        if (!this.panel) return;
+        if (!this.panel.menu.isOpen) { Main.notify('Metrolist Panel', msg); return; }
+        this.notice.style_class = 'ml-hint';
+        this.notice.text = msg;
+        this.notice.show();
+    }
     _error(msg) {
         if (!this.panel) return;
+        this.notice.style_class = 'ml-error';
         this.notice.text = msg;
         this.notice.show();
     }
@@ -403,6 +438,7 @@ export default class MetrolistPanel extends Extension {
     disable() {
         this._stopTimer();
         this.queueCancel?.cancel();
+        this.features.destroy();
         this.cover.destroy();
         for (const player of this.players) player.destroy();
         this.activeProxy = null;

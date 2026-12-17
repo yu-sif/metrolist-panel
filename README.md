@@ -36,15 +36,30 @@ Open either desktop app and the panel connects automatically. When both are open
 | Playback | Pause or resume, skip to the previous or next track, drag the timeline to seek, and adjust the volume. |
 | Metrolist queue | See the next five tracks. Select one to advance through the queue, one confirmed skip at a time. For reordering or removal, choose **Edit in Metrolist** and press **Q** in the app. |
 | Metrolist Listen Together | Enable Listen Together in Metrolist, then enter an eight-character room code in the panel and choose **Join**. Create rooms in the desktop app. |
+| Spotify queue | Toggle shuffle, cycle repeat, or choose **Edit queue in Spotify** to open the native queue for selecting, removing or reordering tracks. Connect your account once to preview five upcoming items and add track or episode links directly in the panel. |
+| Spotify Jam | Paste a host’s invitation to open it, or choose **Open track menu in Spotify** and select **Start a Jam**. Open the queue to manage an active Jam. Spotify requires Premium to host. |
+| Metrolist Share | Click **Share** to copy the current track’s YouTube Music link. Enable Metrolist’s persistent queue if the player omits the link from its metadata. |
+| Spotify Share | Choose **Copy link** or **Send to a friend on mobile**. Scan the QR code with your phone, tap **Share** in Spotify and choose the recipient there. |
 
-For Spotify, use **Open Spotify** to bring the desktop app forward and manage its queue there. Both players expose playback controls through MPRIS. The Metrolist queue preview reads its saved queue and position, so **persistent queue** must be enabled in Metrolist for the preview to work.
+The desktop queue and Jam shortcuts use Spotify’s own menus. Music playback uses MPRIS. The Metrolist queue preview reads its saved queue and position. [Spotify keyboard shortcuts](https://support.spotify.com/us/article/keyboard-shortcuts/) · [Spotify Jam](https://support.spotify.com/us/article/jam/) · [Spotify Messages](https://support.spotify.com/us/article/messages/)
+
+## Connect the optional Spotify queue
+
+Opening the native Spotify queue works immediately. To preview or add items **inside the panel**, authorize a personal Spotify Web API app for your Spotify account.
+
+1. Create a personal Web API app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard). Spotify requires the app owner to have Premium.
+2. Under the app’s redirect URIs, add `http://127.0.0.1:43827/callback` and save it.
+3. In the panel, choose **Queue → Connect queue**, enter the app’s **client ID**, then choose **Continue in browser**. Sign in to the same Spotify account as the desktop app.
+4. Reopen **Queue**. Use **Refresh** to update the list or paste a track or episode link and choose **Add to queue**. Both actions target that account’s active playback device.
+
+Authorization uses PKCE. Tokens are stored in GNOME Keyring. **Disconnect** removes the locally saved authorization. The Fedora helper uses system Python 3 with PyGObject, libsecret and libqrencode. QR generation runs locally.
 
 ## Build from source
 
 From the root of this checkout, run:
 
 ```sh
-gnome-extensions pack --extra-source=player.js --extra-source=queue.js --extra-source=art.js --out-dir=. extension
+gnome-extensions pack --extra-source=player.js --extra-source=queue.js --extra-source=art.js --extra-source=features.js --extra-source=spotify-helper.py --out-dir=. extension
 gnome-extensions install ./metrolist-panel@local.shell-extension.zip
 ```
 

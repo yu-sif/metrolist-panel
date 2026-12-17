@@ -45,6 +45,7 @@ export class SavedQueue {
             if (!Array.isArray(songs) || songs.some(s => !s?.title))
                 throw new Error('Open this queue in Metrolist.');
             this.songs = songs.map(s => ({
+                id: s.id,
                 title: s.title,
                 artist: (s.artists ?? []).map(a => a.name).join(', '),
             }));
